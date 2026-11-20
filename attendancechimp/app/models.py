@@ -6,6 +6,9 @@ Students upload a photo of the QR code to record attendance.
 """
 
 from django.db import models
+from django.utils import timezone
+from datetime import datetime
+import zoneinfo
 from django.contrib.auth.models import User
 
 
@@ -39,9 +42,15 @@ class Course(models.Model):
 
     Output: a Course row
     """
-    name = models.CharField(max_length=100)
+    course = models.CharField(max_length=100)
     instructor = models.ForeignKey(InstructorProfile, on_delete=models.CASCADE)
-    schedule = models.CharField(max_length=100)
+    mon = models.BooleanField()
+    tue = models.BooleanField()
+    wed = models.BooleanField()
+    thu = models.BooleanField()
+    fri = models.BooleanField()
+    start_time = models.CharField(max_length=5)
+    end_time = models.CharField(max_length=5)
 
 
 class Enrollment(models.Model):
@@ -81,7 +90,7 @@ class QRCodeUpload(models.Model):
     student = models.ForeignKey(StudentProfile, on_delete=models.CASCADE)
     lecture = models.ForeignKey(Lecture, on_delete=models.SET_NULL, null=True)
     image = models.FileField(upload_to="uploads/")
-    uploaded_at = models.DateTimeField(auto_now_add=True)
+    uploaded_at = models.DateTimeField(default=timezone.now)
 
 
 def is_instructor(user):
@@ -108,10 +117,22 @@ def is_student(user):
 
 def getUploadsForCourse(course):
     """
-    Input: course (Course)
+    Input: course (course number, e.g. "DATA13600")
 
-    Finds all QR code uploads for lectures of that course.
+    Finds the course's uploads made on a meeting day during class time, in Chicago time.
 
-    Output: a QuerySet of QRCodeUpload rows
+    Output: a list of QRCodeUpload rows
     """
-    return QRCodeUpload.objects.filter(lecture__course=course)
+    courses = Course.objects.filter(course=course)
+    if courses.count() == 0:
+        return []
+    c = courses[0]
+    days = [c.mon, c.tue, c.wed, c.thu, c.fri, False, False]
+    start = datetime.strptime(c.start_time, "%H:%M").time()
+    end = datetime.strptime(c.end_time, "%H:%M").time()
+    valid = []
+    for upload in QRCodeUpload.objects.filter(lecture__course=c):
+        local = upload.uploaded_at.astimezone(zoneinfo.ZoneInfo("America/Chicago"))
+        if days[local.weekday()] and start <= local.time() <= end:
+            valid.append(upload)
+    return valid

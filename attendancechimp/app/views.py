@@ -19,7 +19,7 @@ import io
 # from .models import (InstructorProfile, StudentProfile, Course, Enrollment,
 #                      Lecture, QRCodeUpload, is_instructor, is_student,
 #                      getUploadsForCourse)
-from .models import InstructorProfile, StudentProfile, Course, is_instructor, is_student, Lecture, QRCodeUpload
+from .models import InstructorProfile, StudentProfile, Course, is_instructor, is_student, Lecture, QRCodeUpload, getUploadsForCourse 
 
 CDT = zoneinfo.ZoneInfo("America/Chicago")
 
@@ -143,13 +143,12 @@ def createCourse(request):
         return HttpResponse("Error: instructors only", status=401)
     if request.method != "POST":
         return HttpResponse("Error: not a POST request", status=400)
-    days = ""
-    for day in ["mon", "tue", "wed", "thu", "fri"]:
-        if "day-" + day in request.POST:
-            days = days + day + " "
-    schedule = days + request.POST["start-time"] + "-" + request.POST["end-time"]
     instructor = InstructorProfile.objects.filter(user=request.user)[0]
-    course = Course(name=request.POST["course-name"], instructor=instructor, schedule=schedule)
+    course = Course(course=request.POST["course-name"], instructor=instructor,
+                    mon="day-mon" in request.POST, tue="day-tue" in request.POST,
+                    wed="day-wed" in request.POST, thu="day-thu" in request.POST,
+                    fri="day-fri" in request.POST,
+                    start_time=request.POST["start-time"], end_time=request.POST["end-time"])
     course.save()
     return HttpResponse(status=200)
 
@@ -166,7 +165,7 @@ def createLecture(request):
         return HttpResponse("Error: instructors only", status=401)
     if request.method != "POST":
         return HttpResponse("Error: not a POST request", status=400)
-    course = Course.objects.filter(name=request.POST["choice"])[0]
+    course = Course.objects.filter(course=request.POST["choice"])[0]
     now = datetime.now(zoneinfo.ZoneInfo("America/Chicago"))
     lecture = Lecture(course=course, date=now, qr_code=str(now))
     lecture.save()
@@ -186,7 +185,7 @@ def createQRCodeUpload(request):
     if request.method != "POST":
         return HttpResponse("Error: not a POST request", status=400)
     student = StudentProfile.objects.filter(user=request.user)[0]
-    upload = QRCodeUpload(student=student, image=request.FILES["imageUpload"])
+    upload = QRCodeUpload(student=student, lecture=Lecture.objects.last(), image=request.FILES["imageUpload"])
     upload.save()
     return HttpResponse(status=200)
 
@@ -209,6 +208,25 @@ def dumpUploads(request):
 # ---------------------------------------------------------------------------
 # HW6  — getUploads
 # ---------------------------------------------------------------------------
+
+def getUploads(request):
+    """
+    Input: request (HTTP GET with a course parameter)
+
+    Lists the valid uploads for that course with the student's username and the upload time.
+
+    Output: a JSON list of dictionaries, 400 if course is missing, or 401 if the user is not an instructor
+    """
+    if "course" not in request.GET:
+        return JsonResponse({"error": "Missing course parameter"}, status=400)
+    if not request.user.is_authenticated or not is_instructor(request.user):
+        return HttpResponse("Error: instructors only", status=401)
+    data = []
+    for upload in getUploadsForCourse(request.GET["course"]):
+        local = upload.uploaded_at.astimezone(CDT)
+        data.append({"username": upload.student.user.username,
+                     "upload_time": local.strftime("%Y-%m-%d %H:%M:%S")})
+    return JsonResponse(data, safe=False)
 
 
 
