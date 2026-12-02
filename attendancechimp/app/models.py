@@ -10,6 +10,8 @@ from django.utils import timezone
 from datetime import datetime
 import zoneinfo
 from django.contrib.auth.models import User
+from PIL import Image
+from pyzbar import pyzbar
 
 
 class InstructorProfile(models.Model):
@@ -136,3 +138,19 @@ def getUploadsForCourse(course):
         if days[local.weekday()] and start <= local.time() <= end:
             valid.append(upload)
     return valid
+
+def decodeQR(image):
+    """
+    Input: image (an uploaded image file, or a file opened with open(path, "rb"))
+
+    Reads the QR code in the image.
+
+    Output: the QR code's text as a string, or None if there is no readable QR code
+    """
+    try:
+        codes = pyzbar.decode(Image.open(image))
+    except Exception:
+        return None
+    if len(codes) == 0:
+        return None
+    return codes[0].data.decode("utf-8")

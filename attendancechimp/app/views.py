@@ -15,11 +15,12 @@ from datetime import datetime
 import zoneinfo
 import json
 import io
+import secrets
 
 # from .models import (InstructorProfile, StudentProfile, Course, Enrollment,
 #                      Lecture, QRCodeUpload, is_instructor, is_student,
 #                      getUploadsForCourse)
-from .models import InstructorProfile, StudentProfile, Course, is_instructor, is_student, Lecture, QRCodeUpload, getUploadsForCourse 
+from .models import InstructorProfile, StudentProfile, Course, is_instructor, is_student, Lecture, QRCodeUpload, getUploadsForCourse, decodeQR
 
 CDT = zoneinfo.ZoneInfo("America/Chicago")
 
@@ -167,7 +168,11 @@ def createLecture(request):
         return HttpResponse("Error: not a POST request", status=400)
     course = Course.objects.filter(course=request.POST["choice"])[0]
     now = datetime.now(zoneinfo.ZoneInfo("America/Chicago"))
-    lecture = Lecture(course=course, date=now, qr_code=str(now))
+    if "qrdata" in request.POST:
+        qr = request.POST["qrdata"]
+    else:
+        qr = secrets.token_urlsafe(16)[:16]
+    lecture = Lecture(course=course, date=now, qr_code=qr)
     lecture.save()
     return HttpResponse(status=200)
 
@@ -176,18 +181,26 @@ def createQRCodeUpload(request):
     """
     Input: request (HTTP POST with a file field imageUpload)
 
-    Creates a QRCodeUpload row for the logged-in student.
+    Decodes the QR code and stores the upload, linked to the matching lecture if there is one.
 
-    Output: HTTP 200, or 401 if the user is not a student
+    Output: HTTP 200, 400 if the QR code is invalid, or 401 if the user is not a student
     """
     if not request.user.is_authenticated or not is_student(request.user):
         return HttpResponse("Error: students only", status=401)
     if request.method != "POST":
         return HttpResponse("Error: not a POST request", status=400)
     student = StudentProfile.objects.filter(user=request.user)[0]
-    upload = QRCodeUpload(student=student, lecture=Lecture.objects.last(), image=request.FILES["imageUpload"])
+    image = request.FILES["imageUpload"]
+    text = decodeQR(image)
+    lectures = Lecture.objects.filter(qr_code=text)
+    if text is None or lectures.count() == 0:
+        upload = QRCodeUpload(student=student, image=image)
+        upload.save()
+        return JsonResponse({"error": "Invalid QR code"}, status=400)
+    upload = QRCodeUpload(student=student, lecture=lectures[0], image=image)
     upload.save()
-    return HttpResponse(status=200)
+    return JsonResponse({"status": "ok"}, status=200)
+
 
 def dumpUploads(request):
     """
